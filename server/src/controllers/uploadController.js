@@ -1,25 +1,16 @@
-import { getCloudinary } from "../config/cloudinary.js";
+import fs from "fs/promises";
+import path from "path";
+import { fileURLToPath } from "url";
 
-const uploadToCloudinary = (fileBuffer, folder) =>
-  new Promise((resolve, reject) => {
-    const cloudinary = getCloudinary();
-    const stream = cloudinary.uploader.upload_stream(
-      {
-        folder,
-        resource_type: "image"
-      },
-      (error, result) => {
-        if (error) {
-          reject(error);
-          return;
-        }
+const currentFilePath = fileURLToPath(import.meta.url);
+const currentDir = path.dirname(currentFilePath);
+const uploadsDir = path.resolve(currentDir, "../../uploads");
 
-        resolve(result);
-      }
-    );
-
-    stream.end(fileBuffer);
-  });
+const extensionByMimeType = {
+  "image/jpeg": ".jpg",
+  "image/png": ".png",
+  "image/webp": ".webp"
+};
 
 export const uploadIssueImage = async (req, res, next) => {
   try {
@@ -29,11 +20,17 @@ export const uploadIssueImage = async (req, res, next) => {
       throw error;
     }
 
-    const result = await uploadToCloudinary(req.file.buffer, "community-issue-reporter/issues");
+    await fs.mkdir(uploadsDir, { recursive: true });
+
+    const fileExtension = extensionByMimeType[req.file.mimetype] || ".jpg";
+    const fileName = `${Date.now()}-${Math.round(Math.random() * 1e9)}${fileExtension}`;
+    const absoluteFilePath = path.join(uploadsDir, fileName);
+
+    await fs.writeFile(absoluteFilePath, req.file.buffer);
 
     res.status(201).json({
-      imageUrl: result.secure_url,
-      publicId: result.public_id
+      imageUrl: `${req.protocol}://${req.get("host")}/uploads/${fileName}`,
+      fileName
     });
   } catch (error) {
     next(error);

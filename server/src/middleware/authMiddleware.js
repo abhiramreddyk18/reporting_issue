@@ -23,7 +23,7 @@ export const protect = async (req, _res, next) => {
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
     const result = await query(
       `
-        SELECT id, name, email, role, created_at, updated_at
+        SELECT id, name, email, role, bio, city, profile_image_url, created_at, updated_at
         FROM users
         WHERE id = $1
       `,

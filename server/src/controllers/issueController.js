@@ -60,6 +60,24 @@ export const getIssueById = async (req, res, next) => {
       [req.params.issueId]
     );
 
+    const commentsResult = await query(
+      `
+        SELECT
+          c.id,
+          c.issue_id,
+          c.user_id,
+          c.body,
+          c.created_at,
+          c.updated_at,
+          u.name AS user_name
+        FROM comments c
+        JOIN users u ON u.id = c.user_id
+        WHERE c.issue_id = $1
+        ORDER BY c.created_at DESC
+      `,
+      [req.params.issueId]
+    );
+
     res.json({
       issue: mapIssueRow(issue),
       reports: reportsResult.rows.map((row) => ({
@@ -74,8 +92,41 @@ export const getIssueById = async (req, res, next) => {
           id: row.user_id,
           name: row.user_name
         }
+      })),
+      comments: commentsResult.rows.map((row) => ({
+        id: row.id,
+        issueId: row.issue_id,
+        userId: row.user_id,
+        body: row.body,
+        createdAt: row.created_at,
+        updatedAt: row.updated_at,
+        user: {
+          id: row.user_id,
+          name: row.user_name
+        }
       }))
     });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const listMyIssues = async (req, res, next) => {
+  try {
+    const result = await query(
+      `
+        SELECT
+          i.*,
+          ST_Y(i.location::geometry) AS latitude,
+          ST_X(i.location::geometry) AS longitude
+        FROM issues i
+        WHERE i.created_by = $1
+        ORDER BY i.created_at DESC
+      `,
+      [req.user.id]
+    );
+
+    res.json({ issues: result.rows.map(mapIssueRow) });
   } catch (error) {
     next(error);
   }
@@ -364,6 +415,54 @@ export const upvoteIssue = async (req, res, next) => {
     } finally {
       client.release();
     }
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const addCommentToIssue = async (req, res, next) => {
+  try {
+    const { body } = req.body;
+
+    if (!body || !body.trim()) {
+      const error = new Error("Comment text is required");
+      error.statusCode = 400;
+      throw error;
+    }
+
+    const issue = await fetchIssueById(req.params.issueId);
+
+    if (!issue) {
+      const error = new Error("Issue not found");
+      error.statusCode = 404;
+      throw error;
+    }
+
+    const result = await query(
+      `
+        INSERT INTO comments (issue_id, user_id, body)
+        VALUES ($1, $2, $3)
+        RETURNING id, issue_id, user_id, body, created_at, updated_at
+      `,
+      [req.params.issueId, req.user.id, body.trim()]
+    );
+
+    const comment = result.rows[0];
+
+    res.status(201).json({
+      comment: {
+        id: comment.id,
+        issueId: comment.issue_id,
+        userId: comment.user_id,
+        body: comment.body,
+        createdAt: comment.created_at,
+        updatedAt: comment.updated_at,
+        user: {
+          id: req.user.id,
+          name: req.user.name
+        }
+      }
+    });
   } catch (error) {
     next(error);
   }
